@@ -1,0 +1,18 @@
+create table public.admins (id uuid primary key references auth.users(id) on delete cascade);
+alter table public.admins enable row level security;
+create function public.is_admin() returns boolean language sql stable security definer set search_path='' as $$ select exists(select 1 from public.admins where id=auth.uid()) $$;
+create table public.cards (id uuid primary key default gen_random_uuid(), owner uuid not null references auth.users(id) on delete cascade, slug text unique not null check(slug ~ '^[a-z0-9-]{3,50}$'), data jsonb not null default '{}', published boolean not null default false, suspended boolean not null default false);
+alter table public.cards enable row level security;
+create policy read_cards on public.cards for select using ((published and not suspended) or owner=auth.uid() or public.is_admin());
+create policy create_cards on public.cards for insert to authenticated with check(owner=auth.uid() and not suspended);
+create policy edit_cards on public.cards for update to authenticated using(owner=auth.uid()) with check(owner=auth.uid());
+revoke all on public.cards from anon,authenticated;
+grant select (slug,data,published,suspended) on public.cards to anon;
+grant select on public.cards to authenticated;
+grant insert (owner,slug,data), update(data,published) on public.cards to authenticated;
+create function public.set_suspended(card_id uuid,value boolean) returns void language plpgsql security definer set search_path='' as $$ begin if not public.is_admin() then raise exception 'Forbidden'; end if; update public.cards set suspended=value where id=card_id; end; $$;
+revoke execute on function public.set_suspended(uuid,boolean) from public;
+grant execute on function public.set_suspended(uuid,boolean) to authenticated;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values ('card-images','card-images',true,5000000,array['image/jpeg']);
+create policy upload_card_images on storage.objects for insert to authenticated with check(bucket_id='card-images' and (storage.foldername(name))[1]=auth.uid()::text);
+alter publication supabase_realtime add table public.cards;
