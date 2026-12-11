@@ -1,0 +1,9 @@
+{
+  "name": "Tapify Digital Card",
+  "short_name": "Tapify",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf4f2",
+  "theme_color": "#1677ed",
+  "description": "Tapify digital business cards"
+}
