@@ -1,7 +1,7 @@
 /* Tapify offline cache. Install at the site root as /offline-sw.js. */
-const SHELL_CACHE = 'tapify-shell-v1';
+const SHELL_CACHE = 'tapify-shell-v2';
 const DATA_CACHE = 'tapify-public-cards-v1';
-const SHELL = ['/', '/public.html', '/card.js', '/config.js', '/manifest.webmanifest'];
+const SHELL = ['/', '/public.html', '/card.js', '/templates.js', '/config.js', '/manifest.webmanifest'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });

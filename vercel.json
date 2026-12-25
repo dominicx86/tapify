@@ -1,1 +1,11 @@
-{"rewrites":[{"source":"/card/:slug","destination":"/public.html"}]}
+{
+  "functions": {
+    "api/share-page.js": { "includeFiles": "{public.html,config.js}" },
+    "api/vcard.js": { "includeFiles": "config.js" }
+  },
+  "rewrites": [
+    { "source": "/card/:slug/contact.vcf", "destination": "/api/vcard?slug=:slug" },
+    { "source": "/card/:slug", "destination": "/api/share-page?slug=:slug" },
+    { "source": "/privacy", "destination": "/privacy.html" }
+  ]
+}

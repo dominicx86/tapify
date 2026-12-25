@@ -1,1 +1,145 @@
-<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tapify</title><style>body{margin:0}iframe{width:100%;height:100dvh;border:0}</style></head><body><p id="notice">Loading card…</p><iframe id="card" hidden sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols"></iframe><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="/config.js"></script><script src="/card.js"></script><script>const db=supabase.createClient(TAPIFY_URL,TAPIFY_KEY);const slug=location.pathname.split('/').filter(Boolean).pop();let previous='';async function load(){let {data,error}=await db.rpc('get_public_card',{requested_slug:slug});if(error||!data){$('card').hidden=true;$('notice').hidden=false;$('notice').textContent='Card unavailable';previous='';return}let next=JSON.stringify(data);if(next!==previous){s={...structuredClone(defaults),...data};$('card').srcdoc=page();previous=next}$('card').hidden=false;$('notice').hidden=true}load();db.channel('public-card').on('postgres_changes',{event:'UPDATE',schema:'public',table:'cards',filter:'slug=eq.'+slug},load).subscribe();setInterval(load,10000);</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tapify</title>
+<style>
+body{margin:0;background:#f3f5fa;color:#14203a;font:16px/1.5 system-ui,sans-serif}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+iframe{width:100%;flex:1;min-height:0;border:0;display:block}
+#bar{display:flex;align-items:center;justify-content:center;gap:16px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #dbe1ec}
+#bar button{flex:1;max-width:340px}
+#bar a{color:#5d6981;font-size:13px}
+button,.btn{font:600 15px system-ui,sans-serif;border:1px solid #dbe1ec;border-radius:10px;padding:11px 14px;background:#fff;color:#14203a;cursor:pointer;text-decoration:none;text-align:center}
+.main{background:#1677ed;border-color:#1677ed;color:#fff}
+dialog{width:min(380px,calc(100vw - 28px));border:0;border-radius:18px;padding:20px;color:#14203a;box-shadow:0 20px 60px #0006}
+dialog::backdrop{background:#0b1220aa}
+dialog h2{font-size:18px;margin:0 0 10px}
+dialog input{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #dbe1ec;border-radius:10px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wide{grid-column:1/-1}
+#qr{width:180px;margin:0 auto 10px}
+#qr svg{width:100%;height:auto;display:block}
+[hidden]{display:none!important}
+#notice{flex:1;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:24px;margin:0}
+.spin{width:34px;height:34px;border:4px solid #cfdcf2;border-top-color:#1677ed;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+#toast{z-index:3;position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#101828;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="notice"><div class="spin" id="spin"></div><p id="noticeText">Loading card…</p></div>
+<iframe id="card" title="Digital business card" hidden sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols"></iframe>
+<div id="bar" hidden><button type="button" class="main" id="shareOpen">Share this card</button><a href="/privacy" target="_blank">Privacy</a></div>
+<dialog id="shareBox">
+  <h2>Share this card</h2>
+  <div id="qr"></div>
+  <input id="link" readonly aria-label="Card link">
+  <div class="grid">
+    <button type="button" class="main wide" id="copy">Copy link</button>
+    <button type="button" class="wide" id="native" hidden>Share with another app</button>
+    <a class="btn" id="fb" target="_blank" rel="noopener">Facebook</a>
+    <a class="btn" id="wa" target="_blank" rel="noopener">WhatsApp</a>
+    <a class="btn" id="viber">Viber</a>
+    <a class="btn" id="sms">Text message</a>
+    <button type="button" class="wide" data-close>Close</button>
+  </div>
+  <div id="toastSlot"></div>
+</dialog>
+<dialog id="saveBox">
+  <h2>Save contact</h2>
+  <p>This app may block downloads. If nothing happens, open this page in Safari or Chrome using the menu at the top, or copy the link and paste it there.</p>
+  <div class="grid">
+    <a class="btn main wide" id="vcf">Download contact</a>
+    <button type="button" id="copy2">Copy link</button>
+    <button type="button" data-close>Close</button>
+  </div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/config.js"></script>
+<script src="/card.js"></script>
+<script src="/templates.js"></script>
+<script src="/qr.js"></script>
+<script>
+const db = supabase.createClient(TAPIFY_URL, TAPIFY_KEY);
+const slug = location.pathname.split('/').filter(Boolean).pop();
+let previous = '';
+const link = location.origin + location.pathname.replace(/\/$/, '');
+/* Sends the card's own buttons to this page, where downloads and sharing are allowed. */
+const bridge = `<script>document.querySelectorAll('[data-save],#saveContact').forEach(b=>b.onclick=()=>parent.postMessage({tapify:'save'},'*'))<\/script>`;
+async function load() {
+  const { data, error } = await db.rpc('get_public_card', { requested_slug: slug });
+  if (error || !data) {
+    /* Keep showing a loaded card through a dropped connection. */
+    if (error && previous) return;
+    $('card').hidden = true; $('bar').hidden = true; $('notice').hidden = false; $('spin').hidden = true;
+    $('noticeText').textContent = error ? 'Could not load this card. Check your connection and refresh.' : 'This card is not available.';
+    previous = '';
+    return;
+  }
+  const next = JSON.stringify(data);
+  if (next !== previous) {
+    s = { ...structuredClone(defaults), ...data };
+    document.title = s.name + ' | Tapify';
+    $('card').srcdoc = page().replace('</body>', () => bridge + '</body>');
+    previous = next;
+  }
+  $('card').hidden = false; $('bar').hidden = false; $('notice').hidden = true;
+}
+
+function toast(text) {
+  const t = $('toast');
+  (document.querySelector('dialog[open]') || document.body).append(t);
+  t.textContent = text; t.hidden = false;
+  setTimeout(() => t.hidden = true, 2500);
+}
+async function copyLink() {
+  try { await navigator.clipboard.writeText(link); }
+  catch {
+    const i = document.createElement('input');
+    i.value = link; (document.querySelector('dialog[open]') || document.body).append(i);
+    i.select(); const ok = document.execCommand('copy'); i.remove();
+    if (!ok) return prompt('Copy this link', link);
+  }
+  toast('Link copied');
+}
+function openShare() {
+  if ($('shareBox').open) return;
+  const q = qrcode(0, 'M'); q.addData(link); q.make();
+  $('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 12, scalable: true });
+  const u = encodeURIComponent(link), note = encodeURIComponent(document.title + ' ' + link);
+  $('link').value = link;
+  $('fb').href = 'https://www.facebook.com/sharer/sharer.php?u=' + u;
+  $('wa').href = 'https://wa.me/?text=' + note;
+  $('viber').href = 'viber://forward?text=' + note;
+  $('sms').href = 'sms:?&body=' + note;
+  $('native').hidden = !navigator.share;
+  $('shareBox').showModal();
+}
+function saveContact() {
+  const file = location.pathname.replace(/\/$/, '') + '/contact.vcf';
+  /* Messenger, Instagram and similar in-app browsers often block file downloads. */
+  if (/FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly|Line\//i.test(navigator.userAgent)) {
+    $('vcf').href = file;
+    return $('saveBox').showModal();
+  }
+  location.href = file;
+}
+$('shareOpen').onclick = openShare;
+$('copy').onclick = $('copy2').onclick = copyLink;
+$('link').onclick = () => $('link').select();
+$('native').onclick = () => navigator.share({ title: document.title, url: link }).catch(() => {});
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+addEventListener('message', e => {
+  if (e.source !== $('card').contentWindow) return;
+  if (e.data?.tapify === 'share') openShare();
+  if (e.data?.tapify === 'save') saveContact();
+});
+load();
+db.channel('public-card').on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cards', filter: 'slug=eq.' + slug }, load).subscribe();
+setInterval(load, 10000);
+</script>
+</body>
+</html>
